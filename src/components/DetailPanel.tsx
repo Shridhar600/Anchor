@@ -206,8 +206,8 @@ function EditableTitle({
     }
   }, [editing]);
   useEffect(() => {
-    setDraft(value || "");
-  }, [value]);
+    if (!editing) setDraft(value || "");
+  }, [value, editing]);
   useEffect(() => {
     if (!value) setEditing(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -274,8 +274,8 @@ function EditableDescription({
     }
   }, [editing]);
   useEffect(() => {
-    setDraft(value || "");
-  }, [value]);
+    if (!editing) setDraft(value || "");
+  }, [value, editing]);
 
   if (editing) {
     const save = () => {
