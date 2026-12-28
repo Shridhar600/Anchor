@@ -61,6 +61,9 @@ jobs:
       - name: Frontend regression tests
         run: pnpm test
 
+      - name: Audit frontend dependencies
+        run: pnpm audit
+
       - name: Format check
         run: cargo fmt --all --check
 
