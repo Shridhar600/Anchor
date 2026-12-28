@@ -7,6 +7,8 @@ import { Icon, TYPE_TONE, toneBg, fmtTime } from "./lib/ui";
 import { COLUMNS, TYPE_META } from "./lib/meta";
 import { repoLabel, pathLabel } from "./lib/format";
 import * as api from "./lib/api";
+import { applyThreadPatch, createThreadEditor } from "./lib/threadEditor";
+import type { ThreadUpdatePatch } from "./lib/threadEditor";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { platform } from "./lib/platform";
@@ -16,6 +18,8 @@ import type {
   Thread,
   Resource,
   ThreadStatus,
+  ThreadType,
+  Priority,
   NoteKind,
   ResourceType,
 } from "./lib/types";
@@ -353,18 +357,25 @@ export default function App() {
 
   const fail = (message: string) => pushToast({ kind: "error", message });
 
+  const threadEditor = useMemo(() => createThreadEditor({
+    update: api.updateThread,
+    move: api.moveThread,
+    read: api.getThread,
+    apply: (ticket, patch) => setThreads((current) => applyThreadPatch(current, ticket, patch)),
+    onError: fail,
+  }), []);
+
+  const editThread = useCallback((ticket: string, patch: ThreadUpdatePatch) => {
+    const thread = threads.find((item) => item.ticket === ticket);
+    if (thread) void threadEditor.update(thread, patch);
+  }, [threads, threadEditor]);
+
   // ---- mutations (optimistic + backend reconcile) ----
   const moveStatus = useCallback((ticket: string, status: ThreadStatus) => {
-    // optimistic
-    setThreads((ts) =>
-      ts.map((t) => (t.ticket === ticket ? { ...t, status } : t))
-    );
+    const thread = threads.find((item) => item.ticket === ticket);
+    if (thread) void threadEditor.move(thread, status);
     setStatusMenuOpen(false);
-    api.moveThread(ticket, status).catch((e) => {
-      fail(`Couldn't move ${ticket}: ${String(e)}`);
-      // revert (re-fetch would be ideal, but just warn for now — the next mount resyncs)
-    });
-  }, []);
+  }, [threads, threadEditor]);
 
   const handleAppendNote = useCallback(
     (
@@ -450,6 +461,7 @@ export default function App() {
     api
       .deleteThread(ticket)
       .then(() => {
+        threadEditor.discard(ticket);
         setThreads((ts) => ts.filter((t) => t.ticket !== ticket));
         setOpenTicket(null);
         setFull(false);
@@ -457,7 +469,7 @@ export default function App() {
         pushToast({ kind: "success", message: `${ticket} deleted` });
       })
       .catch((e) => fail(`Couldn't delete ${ticket}: ${String(e)}`));
-  }, []);
+  }, [threadEditor]);
 
   const askConfirm = useCallback((opts: ConfirmOpts) => setConfirm(opts), []);
 
@@ -498,29 +510,20 @@ export default function App() {
   );
 
   const handleSaveDescription = useCallback((ticket: string, description: string) => {
-    // optimistic
-    setThreads((ts) =>
-      ts.map((t) => (t.ticket === ticket ? { ...t, description } : t))
-    );
-    api
-      .updateThread({ ticket, description })
-      .then((updated) => {
-        setThreads((ts) => ts.map((t) => (t.ticket === ticket ? updated : t)));
-      })
-      .catch((e) => fail(`Couldn't save description: ${String(e)}`));
-  }, []);
+    editThread(ticket, { description });
+  }, [editThread]);
 
   const handleSaveTitle = useCallback((ticket: string, title: string) => {
-    setThreads((ts) =>
-      ts.map((t) => (t.ticket === ticket ? { ...t, title } : t))
-    );
-    api
-      .updateThread({ ticket, title })
-      .then((updated) => {
-        setThreads((ts) => ts.map((t) => (t.ticket === ticket ? updated : t)));
-      })
-      .catch((e) => fail(`Couldn't save title: ${String(e)}`));
-  }, []);
+    editThread(ticket, { title });
+  }, [editThread]);
+
+  const handleSetType = useCallback((ticket: string, type: ThreadType) => {
+    editThread(ticket, { type });
+  }, [editThread]);
+
+  const handleSetPriority = useCallback((ticket: string, priority: Priority) => {
+    editThread(ticket, { priority });
+  }, [editThread]);
 
   const handleCreateProject = useCallback(
     (p: Project) => {
@@ -629,20 +632,14 @@ export default function App() {
         setDraft(null);
         setOpenTicket(created.ticket);
         if (draft.description.trim()) {
-          // Best-effort follow-up; failure is non-fatal for the commit
-          api.updateThread({ ticket: created.ticket, description: draft.description }).then(
-            (updated) => {
-              setThreads((ts) => ts.map((t) => (t.ticket === created.ticket ? updated : t)));
-            },
-            (e) => fail(`Couldn't save description: ${String(e)}`)
-          );
+          void threadEditor.update(created, { description: draft.description });
         }
       } catch (e) {
         fail(`Couldn't create thread: ${String(e)}`);
         // keep draft open
       }
     },
-    [draft]
+    [draft, threadEditor]
   );
 
   const retryLoad = () => {
@@ -1121,10 +1118,6 @@ export default function App() {
                     </>
                   ) : null}
                   <span className="sb-spacer" />
-                  <span className="sb-seg sb-sync sb-muted">
-                    <span className="sb-sync-dot" />
-                    Saved locally
-                  </span>
                 </div>
               </footer>
             </>
@@ -1141,6 +1134,7 @@ export default function App() {
               }}
             >
               <DetailPanel
+                key={openThread.ticket}
                 project={openThreadProject}
                 thread={openThread}
                 columns={COLUMNS}
@@ -1162,6 +1156,20 @@ export default function App() {
                     handleUpdateDraft({ status });
                   } else {
                     moveStatus(ticket, status);
+                  }
+                }}
+                onSetType={(ticket, type) => {
+                  if (openTicket === DRAFT_TICKET) {
+                    handleUpdateDraft({ type });
+                  } else {
+                    handleSetType(ticket, type);
+                  }
+                }}
+                onSetPriority={(ticket, priority) => {
+                  if (openTicket === DRAFT_TICKET) {
+                    handleUpdateDraft({ priority });
+                  } else {
+                    handleSetPriority(ticket, priority);
                   }
                 }}
                 onAppendNote={handleAppendNote}
