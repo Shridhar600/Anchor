@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 # Cancel superseded runs on the same ref.
 concurrency:
@@ -57,6 +57,12 @@ jobs:
       # Build the frontend so tauri-build finds `dist/` when the Rust crate compiles.
       - name: Build frontend
         run: pnpm build
+
+      - name: Frontend regression tests
+        run: pnpm test
+
+      - name: Audit frontend dependencies
+        run: pnpm audit
 
       - name: Format check
         run: cargo fmt --all --check
