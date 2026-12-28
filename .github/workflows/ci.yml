@@ -58,6 +58,9 @@ jobs:
       - name: Build frontend
         run: pnpm build
 
+      - name: Frontend regression tests
+        run: pnpm test
+
       - name: Format check
         run: cargo fmt --all --check
 
