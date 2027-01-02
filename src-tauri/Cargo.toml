@@ -25,4 +25,4 @@ rusqlite = { version = "=0.41.0", features = ["bundled"] }
 serde = { version = "=1.0.228", features = ["derive"] }
 tauri = { version = "=2.11.2", features = [] }
 tauri-plugin-dialog = "=2.7.3"
-tauri-plugin-opener = "=2.5.4"
+tauri-plugin-opener = "=2.5.5"
